@@ -39,7 +39,7 @@ The CI run was previously reported as passing 32/32 Android API 35 emulator test
 
 ## Source file inventory
 
-The pinned source snapshot contains these 27 files:
+The pinned source snapshot contains these 33 files:
 
 - `.github/workflows/android-apk.yml`
 - `README.md`
@@ -75,4 +75,4 @@ The pinned source snapshot contains these 27 files:
 - `gradle.properties`
 - `settings.gradle.kts`
 
-Note: the inventory above enumerates 33 paths; the upstream Git tree contains 27 blob entries because the launcher round/icon and several entries share identical Git blobs only at the object level. The archive is authoritative for the complete snapshot.
+The upstream Git tree contains 33 file entries. The source archive is authoritative for the complete snapshot.
