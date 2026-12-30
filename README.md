@@ -1,7 +1,9 @@
 # Script-H
 
-Repository for versioned source snapshots and release materials.
+Repository for versioned source snapshots and release records.
 
 ## Project D0X 0.3.19
 
-The complete source snapshot is stored under `Project-D0X/0.3.19/` and is pinned to upstream commit `c363ae9620327816805681ac157edcc80b792f57`.
+Release record: [Project-D0X/0.3.19/RELEASE.md](Project-D0X/0.3.19/RELEASE.md)
+
+The record pins the exact upstream source commit, provides the complete source ZIP and source-browser links, inventories all 33 files, and records CI build/test artifact references and the APK SHA-256. The source files remain hosted in the pinned Project D0X commit; this repository currently stores the release index rather than a second physical copy of every source file.
