@@ -1,0 +1,114 @@
+name: Script-H Android Build and Validation
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Project-D0X/0.3.19/source/**'
+      - '.github/workflows/script-h-android.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'Project-D0X/0.3.19/source/**'
+      - '.github/workflows/script-h-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: script-h-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROJECT_DIR: Project-D0X/0.3.19/source
+
+jobs:
+  validate-build:
+    name: Test and build Script-H APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: Project-D0X/0.3.19/source
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run JVM unit tests
+        id: unit-tests
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Enable KVM for Android emulator
+        id: kvm
+        if: steps.unit-tests.outcome == 'success'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run Android API 35 instrumentation tests
+        id: android-tests
+        if: steps.unit-tests.outcome == 'success' && steps.kvm.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: Project-D0X/0.3.19/source
+          script: gradle --no-daemon connectedDebugAndroidTest
+
+      - name: Assemble debug APK
+        if: always()
+        id: apk
+        run: gradle --no-daemon assembleDebug
+
+      - name: Prepare APK and build metadata
+        if: always() && hashFiles('Project-D0X/0.3.19/source/app/build/outputs/apk/debug/app-debug.apk') != ''
+        working-directory: .
+        run: |
+          mkdir -p release-output
+          cp Project-D0X/0.3.19/source/app/build/outputs/apk/debug/app-debug.apk release-output/Script-H-debug.apk
+          {
+            echo "project=Script-H"
+            echo "sourceBaseline=0.3.19"
+            echo "commit=$GITHUB_SHA"
+            echo "builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "unitTests=${{ steps.unit-tests.outcome }}"
+            echo "androidTests=${{ steps.android-tests.outcome }}"
+          } > release-output/BUILD-INFO.txt
+          sha256sum release-output/Script-H-debug.apk > release-output/SHA256SUMS.txt
+
+      - name: Upload Script-H APK
+        if: always() && hashFiles('release-output/Script-H-debug.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Script-H-debug-apk
+          path: release-output/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Android test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Script-H-test-reports
+          path: |
+            Project-D0X/0.3.19/source/app/build/reports/androidTests/connected/
+            Project-D0X/0.3.19/source/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 14
