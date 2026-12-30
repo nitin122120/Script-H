@@ -1,0 +1,106 @@
+name: Project D0X Release Validation
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+# Keep only the newest main validation. Superseded commits do not consume
+# emulator minutes while an older full build continues in the queue.
+concurrency:
+  group: project-d0x-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-build:
+    name: Validate and build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run JVM and import regression tests
+        id: unit-tests
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Enable KVM for Android emulator
+        id: kvm
+        if: steps.unit-tests.outcome == 'success'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run Android API 35 bitmap regression tests
+        id: android-tests
+        if: steps.unit-tests.outcome == 'success' && steps.kvm.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: gradle --no-daemon connectedDebugAndroidTest
+
+      # Always attempt APK assembly after test completion so a test failure
+      # still leaves an installable diagnostic candidate. The job stays red
+      # when any required test fails.
+      - name: Assemble debug APK
+        if: always()
+        id: apk
+        run: gradle --no-daemon assembleDebug
+
+      - name: Prepare APK and build metadata
+        if: always() && hashFiles('app/build/outputs/apk/debug/app-debug.apk') != ''
+        run: |
+          mkdir -p app/build/release
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/release/Project-D0X-0.3.19-debug.apk
+          {
+            echo "version=0.3.19"
+            echo "versionCode=26"
+            echo "commit=$GITHUB_SHA"
+            echo "builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "unitTests=${{ steps.unit-tests.outcome }}"
+            echo "androidTests=${{ steps.android-tests.outcome }}"
+          } > app/build/release/BUILD-INFO.txt
+          sha256sum app/build/release/Project-D0X-0.3.19-debug.apk > app/build/release/SHA256SUMS.txt
+
+      - name: Upload downloadable 0.3.19 APK
+        if: always() && hashFiles('app/build/release/Project-D0X-0.3.19-debug.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Project-D0X-0.3.19-debug-apk
+          path: app/build/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Android emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Project-D0X-0.3.19-test-reports
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 14

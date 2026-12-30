@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="d0x_ink">#202A34</color>
+    <color name="d0x_navy">#244F70</color>
+    <color name="d0x_ivory">#F3F0E8</color>
+    <color name="d0x_paper">#FFFEFB</color>
+    <color name="d0x_sage">#E1EEE6</color>
+    <color name="d0x_gold">#C8A66A</color>
+    <color name="ic_launcher_background">#244F70</color>
+</resources>
